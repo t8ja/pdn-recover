@@ -1,0 +1,16 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+dist/
+build/
+
+# Rust artifacts
+target/
+
+# Recovery outputs & temp files
+pdn_recovered_output/
+*.tmp
+.DS_Store

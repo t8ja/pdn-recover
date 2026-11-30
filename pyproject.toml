@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdn-recover"
+version = "1.0.0"
+description = "Forensic recovery, blend-mode extraction, and binary repair tool for corrupted Paint.NET (.pdn) files."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10,<3.13"
+authors = [
+    { name = "t8ja" },
+    { name = "Neon" },
+]
+keywords = ["paint.net", "pdn", "recovery", "forensics", "nrbf", "openraster"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Graphics",
+    "Topic :: System :: Recovery Tools",
+]
+dependencies = [
+    "numpy>=1.24,<2",
+    "pillow>=10.0",
+    "lxml>=4.9",
+    "rich>=13.0",
+    "pypdn>=0.0.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.urls]
+Homepage = "https://github.com/t8ja/pdn-recover"
+Issues = "https://github.com/t8ja/pdn-recover/issues"
+
+[project.scripts]
+pdn-recover = "pdn_recover.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
