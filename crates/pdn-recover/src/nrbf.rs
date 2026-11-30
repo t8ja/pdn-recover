@@ -189,7 +189,12 @@ impl<'a> NrbfReader<'a> {
     }
 
     fn read_bytes(&mut self, n: usize) -> Result<&'a [u8], String> {
-        if self.pos.checked_add(n).map(|e| e > self.buf.len()).unwrap_or(true) {
+        if self
+            .pos
+            .checked_add(n)
+            .map(|e| e > self.buf.len())
+            .unwrap_or(true)
+        {
             return Err(format!("Unexpected EOF at 0x{:X} (needed {n}B)", self.pos));
         }
         let s = &self.buf[self.pos..self.pos + n];
@@ -227,7 +232,12 @@ impl<'a> NrbfReader<'a> {
 
     fn read_lpstring(&mut self) -> Result<String, String> {
         let len = self.read_7bit_int()?;
-        if self.pos.checked_add(len).map(|e| e > self.buf.len()).unwrap_or(true) {
+        if self
+            .pos
+            .checked_add(len)
+            .map(|e| e > self.buf.len())
+            .unwrap_or(true)
+        {
             return Err(format!("Invalid LPString length {len} at 0x{:X}", self.pos));
         }
         let raw = self.read_bytes(len)?;
@@ -275,11 +285,15 @@ impl<'a> NrbfReader<'a> {
             }
             12 => {
                 let b = self.read_bytes(8)?;
-                Ok(NrbfValue::TimeSpan(i64::from_le_bytes(b.try_into().unwrap())))
+                Ok(NrbfValue::TimeSpan(i64::from_le_bytes(
+                    b.try_into().unwrap(),
+                )))
             }
             13 => {
                 let b = self.read_bytes(8)?;
-                Ok(NrbfValue::DateTime(u64::from_le_bytes(b.try_into().unwrap())))
+                Ok(NrbfValue::DateTime(u64::from_le_bytes(
+                    b.try_into().unwrap(),
+                )))
             }
             14 => {
                 let b = self.read_bytes(2)?;
@@ -374,7 +388,10 @@ impl<'a> NrbfReader<'a> {
             }
             (btypes, ainfos)
         } else {
-            (vec![2u8; mcount as usize], vec![TypeAddInfo::None; mcount as usize])
+            (
+                vec![2u8; mcount as usize],
+                vec![TypeAddInfo::None; mcount as usize],
+            )
         };
         let lib_id = if has_library_id {
             Some(self.i32()?)
@@ -441,11 +458,9 @@ impl<'a> NrbfReader<'a> {
                 0x01 => {
                     let obj_id = self.i32()?;
                     let meta_id = self.i32()?;
-                    let schema = self
-                        .schemas
-                        .get(&meta_id)
-                        .cloned()
-                        .ok_or_else(|| format!("Missing ClassSchema id {meta_id} at 0x{rec_pos:X}"))?;
+                    let schema = self.schemas.get(&meta_id).cloned().ok_or_else(|| {
+                        format!("Missing ClassSchema id {meta_id} at 0x{rec_pos:X}")
+                    })?;
                     return self.read_class_values(obj_id, schema);
                 }
                 0x02 => return self.read_class_with_types(false, false),
@@ -470,7 +485,7 @@ impl<'a> NrbfReader<'a> {
                     for _ in 0..rank {
                         lengths.push(self.i32()?);
                     }
-                    let lower_bounds = if matches!(arr_type, 3 | 4 | 5) {
+                    let lower_bounds = if matches!(arr_type, 3..=5) {
                         let mut lb = Vec::with_capacity(rank as usize);
                         for _ in 0..rank {
                             lb.push(self.i32()?);
@@ -484,14 +499,18 @@ impl<'a> NrbfReader<'a> {
                     let mut total: usize = 1;
                     for &l in &lengths {
                         if l < 0 {
-                            return Err(format!("Negative BinaryArray length {l} at 0x{rec_pos:X}"));
+                            return Err(format!(
+                                "Negative BinaryArray length {l} at 0x{rec_pos:X}"
+                            ));
                         }
                         total = total
                             .checked_mul(l as usize)
                             .ok_or_else(|| format!("BinaryArray size overflow at 0x{rec_pos:X}"))?;
                     }
                     if total > 64 * 1024 * 1024 {
-                        return Err(format!("Implausible BinaryArray size {total} at 0x{rec_pos:X}"));
+                        return Err(format!(
+                            "Implausible BinaryArray size {total} at 0x{rec_pos:X}"
+                        ));
                     }
                     let vals = if bt == 0 {
                         let pt = match ainfo {
@@ -761,9 +780,8 @@ impl<'a> NrbfReader<'a> {
                             .get("_items")
                             .or_else(|| ll.get("ArrayList+_items"))
                             .map(|v| self.resolve(v));
-                        let declared_size = val_to_i64(
-                            ll.get("_size").or_else(|| ll.get("ArrayList+_size")),
-                        );
+                        let declared_size =
+                            val_to_i64(ll.get("_size").or_else(|| ll.get("ArrayList+_size")));
                         if let Some(NrbfValue::Array(items)) = items_val {
                             let limit = match declared_size {
                                 Some(n) if n >= 0 => (n as usize).min(items.len()),
@@ -911,7 +929,8 @@ pub fn carve_blend_modes_binary(nrbf: &[u8]) -> Vec<BlendMode> {
     }
 
     // 2. Map ClassWithId (0x01) instances referencing any discovered blendOp schema ID
-    let initial_ids: Vec<(i32, BlendMode)> = blend_id_to_mode.iter().map(|(&k, &v)| (k, v)).collect();
+    let initial_ids: Vec<(i32, BlendMode)> =
+        blend_id_to_mode.iter().map(|(&k, &v)| (k, v)).collect();
     for (meta_id, mode) in &initial_ids {
         let meta_b = meta_id.to_le_bytes();
         let mut p = 0;
@@ -945,7 +964,8 @@ pub fn carve_blend_modes_binary(nrbf: &[u8]) -> Vec<BlendMode> {
             if let Some(rel) = memmem::find(slice, marker) {
                 let name_start = rel + marker.len();
                 if let Some(op_rel) = memmem::find(&slice[name_start..], b"BlendOp") {
-                    if let Ok(s) = std::str::from_utf8(&slice[name_start..name_start + op_rel + 7]) {
+                    if let Ok(s) = std::str::from_utf8(&slice[name_start..name_start + op_rel + 7])
+                    {
                         return BlendMode::from_name_str(s);
                     }
                 }
@@ -1032,7 +1052,11 @@ fn write_lpstr(out: &mut Vec<u8>, s: &str) {
 
 fn write_primitive(out: &mut Vec<u8>, ptype: u8, val: Option<&NrbfValue>) {
     match ptype {
-        1 => out.push(if val_to_bool(val).unwrap_or(false) { 1 } else { 0 }),
+        1 => out.push(if val_to_bool(val).unwrap_or(false) {
+            1
+        } else {
+            0
+        }),
         2 => out.push((val_to_i64(val).unwrap_or(0) & 0xFF) as u8),
         3 => {
             if let Some(NrbfValue::Char(ch)) = val {
@@ -1083,6 +1107,7 @@ fn write_primitive(out: &mut Vec<u8>, ptype: u8, val: Option<&NrbfValue>) {
 }
 
 /// Build a [`ReferenceTemplate`] from raw MS-NRBF bytes.
+#[allow(clippy::too_many_arguments)]
 pub fn build_template_from_nrbf(
     raw_nrbf_bytes: Vec<u8>,
     body_prefix: Vec<u8>,
@@ -1214,7 +1239,8 @@ impl<'a> SynthState<'a> {
             }
         }
         let mapped_lib = sc.lib_id.and_then(|lid| self.lib_map.get(&lid).copied());
-        self.buf.push(if mapped_lib.is_none() { 0x04 } else { 0x05 });
+        self.buf
+            .push(if mapped_lib.is_none() { 0x04 } else { 0x05 });
         self.buf.extend_from_slice(&obj_id.to_le_bytes());
         write_lpstr(&mut self.buf, &sc.name);
         self.buf
@@ -1327,14 +1353,16 @@ impl<'a> SynthState<'a> {
                 (RecordMeta::ArrPrim(2), NrbfValue::ByteArray(bytes)) => {
                     self.buf.push(0x0F);
                     self.buf.extend_from_slice(&new_id.to_le_bytes());
-                    self.buf.extend_from_slice(&(bytes.len() as i32).to_le_bytes());
+                    self.buf
+                        .extend_from_slice(&(bytes.len() as i32).to_le_bytes());
                     self.buf.push(2);
                     self.buf.extend_from_slice(bytes);
                 }
                 (RecordMeta::ArrPrim(pt), NrbfValue::Array(elems)) => {
                     self.buf.push(0x0F);
                     self.buf.extend_from_slice(&new_id.to_le_bytes());
-                    self.buf.extend_from_slice(&(elems.len() as i32).to_le_bytes());
+                    self.buf
+                        .extend_from_slice(&(elems.len() as i32).to_le_bytes());
                     self.buf.push(*pt);
                     for elem in elems {
                         write_primitive(&mut self.buf, *pt, Some(elem));
@@ -1343,7 +1371,8 @@ impl<'a> SynthState<'a> {
                 (RecordMeta::ArrObj, NrbfValue::Array(elems)) => {
                     self.buf.push(0x10);
                     self.buf.extend_from_slice(&new_id.to_le_bytes());
-                    self.buf.extend_from_slice(&(elems.len() as i32).to_le_bytes());
+                    self.buf
+                        .extend_from_slice(&(elems.len() as i32).to_le_bytes());
                     for elem in elems {
                         self.write_cloned_member(Some(elem), scope_map);
                     }
@@ -1351,7 +1380,8 @@ impl<'a> SynthState<'a> {
                 (RecordMeta::ArrStr, NrbfValue::Array(elems)) => {
                     self.buf.push(0x11);
                     self.buf.extend_from_slice(&new_id.to_le_bytes());
-                    self.buf.extend_from_slice(&(elems.len() as i32).to_le_bytes());
+                    self.buf
+                        .extend_from_slice(&(elems.len() as i32).to_le_bytes());
                     for elem in elems {
                         self.write_cloned_member(Some(elem), scope_map);
                     }
@@ -1369,7 +1399,8 @@ impl<'a> SynthState<'a> {
                     self.buf.push(0x07);
                     self.buf.extend_from_slice(&new_id.to_le_bytes());
                     self.buf.push(*arr_type);
-                    self.buf.extend_from_slice(&(lengths.len() as i32).to_le_bytes());
+                    self.buf
+                        .extend_from_slice(&(lengths.len() as i32).to_le_bytes());
                     for &l in lengths {
                         self.buf.extend_from_slice(&l.to_le_bytes());
                     }
@@ -1465,7 +1496,8 @@ pub fn synthesize_nrbf_from_template(
     // 0x0C BinaryLibrary records
     for (&old_lid, lib_name) in &tpl.libraries {
         st.buf.push(0x0C);
-        st.buf.extend_from_slice(&st.lib_map[&old_lid].to_le_bytes());
+        st.buf
+            .extend_from_slice(&st.lib_map[&old_lid].to_le_bytes());
         write_lpstr(&mut st.buf, lib_name);
     }
 
@@ -1517,7 +1549,11 @@ pub fn synthesize_nrbf_from_template(
         } else if mn.ends_with("_items") {
             st.write_ref(items_arr_id);
         } else if mn.ends_with("_size") || mn.ends_with("_version") {
-            write_primitive(&mut st.buf, pt, Some(&NrbfValue::Int32(layers.len() as i32)));
+            write_primitive(
+                &mut st.buf,
+                pt,
+                Some(&NrbfValue::Int32(layers.len() as i32)),
+            );
         } else if bt == 0 {
             write_primitive(&mut st.buf, pt, None);
         } else {
@@ -1528,7 +1564,8 @@ pub fn synthesize_nrbf_from_template(
     // 0x10 ArraySingleObject for layers._items
     st.buf.push(0x10);
     st.buf.extend_from_slice(&items_arr_id.to_le_bytes());
-    st.buf.extend_from_slice(&(layers.len() as i32).to_le_bytes());
+    st.buf
+        .extend_from_slice(&(layers.len() as i32).to_le_bytes());
     for ids in &layer_ids {
         st.write_ref(ids.layer);
     }
@@ -1626,7 +1663,10 @@ pub fn synthesize_nrbf_from_template(
         }
 
         if needs_blend_op {
-            let blend_cls = format!("PaintDotNet.UserBlendOps+{}BlendOp", layer.blend_mode.as_str());
+            let blend_cls = format!(
+                "PaintDotNet.UserBlendOps+{}BlendOp",
+                layer.blend_mode.as_str()
+            );
             let bop_sc = ClassSchema {
                 name: blend_cls,
                 member_names: Vec::new(),

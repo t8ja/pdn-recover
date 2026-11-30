@@ -56,13 +56,13 @@ impl CpuProfile {
             .unwrap_or(4);
 
         let model_name = detect_cpu_model().unwrap_or_else(|| format!("{arch} CPU"));
-        let physical_cores = detect_physical_cores().unwrap_or_else(|| {
-            if logical_cores >= 4 && logical_cores % 2 == 0 {
+        let physical_cores = detect_physical_cores().unwrap_or(
+            if logical_cores >= 4 && logical_cores.is_multiple_of(2) {
                 logical_cores / 2
             } else {
                 logical_cores
-            }
-        });
+            },
+        );
         let physical_cores = physical_cores.clamp(1, logical_cores);
         let has_smt = logical_cores > physical_cores;
 
@@ -172,7 +172,7 @@ fn detect_cache_sizes() -> (Option<usize>, Option<usize>, Option<usize>) {
                 }
             }
         }
-        return (l1d, l2, l3);
+        (l1d, l2, l3)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -220,7 +220,7 @@ fn detect_simd() -> (SimdTier, Vec<String>) {
             features.push("avx512f".into());
             tier = SimdTier::Avx512;
         }
-        return (tier, features);
+        (tier, features)
     }
     #[cfg(target_arch = "aarch64")]
     {

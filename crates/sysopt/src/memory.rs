@@ -38,12 +38,8 @@ pub struct MemoryProfile {
 impl MemoryProfile {
     /// Detect current host memory and swap/zram status.
     pub fn detect() -> Self {
-        let (total, avail, swap_total, swap_free) = read_meminfo().unwrap_or((
-            8 * 1024 * 1024 * 1024,
-            4 * 1024 * 1024 * 1024,
-            0,
-            0,
-        ));
+        let (total, avail, swap_total, swap_free) =
+            read_meminfo().unwrap_or((8 * 1024 * 1024 * 1024, 4 * 1024 * 1024 * 1024, 0, 0));
         let used = total.saturating_sub(avail);
         let swap_used = swap_total.saturating_sub(swap_free);
         let has_zram = detect_zram();

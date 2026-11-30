@@ -40,12 +40,13 @@ pub fn run_synthetic_benchmark(
 
     let mut rgba_layers = Vec::with_capacity(num_layers);
     let mut metas = Vec::with_capacity(num_layers);
-    for l in 0..num_layers {
+    for (l, &mode) in modes.iter().enumerate().take(num_layers) {
         let mut buf = vec![0u8; (w * h * 4) as usize];
         for y in 0..h {
             for x in 0..w {
                 let off = ((y * w + x) * 4) as usize;
-                let v = ((x.wrapping_mul(3 + l as u32) ^ y.wrapping_mul(5 + l as u32)) & 0xFF) as u8;
+                let v =
+                    ((x.wrapping_mul(3 + l as u32) ^ y.wrapping_mul(5 + l as u32)) & 0xFF) as u8;
                 buf[off] = v;
                 buf[off + 1] = ((x + y + (l as u32 * 40)) & 0xFF) as u8;
                 buf[off + 2] = (255u32.saturating_sub(v as u32)) as u8;
@@ -61,7 +62,7 @@ pub fn run_synthetic_benchmark(
             opacity: if l == 0 { 255 } else { 215 },
             visible: true,
             is_background: l == 0,
-            blend_mode: modes[l],
+            blend_mode: mode,
             blend_source: "synth".into(),
             written_blend_mode: "-".into(),
             chunk_size: tpl.chunk_size,
@@ -74,7 +75,13 @@ pub fn run_synthetic_benchmark(
         });
     }
 
-    let comp = composite_rgba_layers(&rgba_layers, &metas, w, h, plan.optimal_stripe_rows(w as usize));
+    let comp = composite_rgba_layers(
+        &rgba_layers,
+        &metas,
+        w,
+        h,
+        plan.optimal_stripe_rows(w as usize),
+    );
     let xml = build_clean_xml_header(w, h, num_layers, &comp)?;
     let specs: Vec<SynthLayerSpec> = metas
         .iter()
@@ -99,7 +106,15 @@ pub fn run_synthetic_benchmark(
     )?;
 
     let seed_path = tmp.join("bench_clean.pdn");
-    write_pdn_file(&seed_path, &xml, &tpl.body_prefix, &nrbf, &deferred, false, plan.compression_level)?;
+    write_pdn_file(
+        &seed_path,
+        &xml,
+        &tpl.body_prefix,
+        &nrbf,
+        &deferred,
+        false,
+        plan.compression_level,
+    )?;
 
     // Inject realistic corruption (broken 24-bit XML length prefix + truncated tail)
     let mut raw = std::fs::read(&seed_path)?;
@@ -133,12 +148,23 @@ pub fn run_synthetic_benchmark(
         plan.compute_threads,
         plan.simd_tier.as_str()
     );
-    println!("  File size:        {:.2} MiB -> Repaired OK (self-audit: {})", raw.len() as f64 / (1024.0 * 1024.0), rep.self_audit_verified);
+    println!(
+        "  File size:        {:.2} MiB -> Repaired OK (self-audit: {})",
+        raw.len() as f64 / (1024.0 * 1024.0),
+        rep.self_audit_verified
+    );
     println!("  Elapsed:          {:.1} ms", secs * 1000.0);
-    println!("  Throughput:       {:.1} MiB/s uncompressed RGBA ({:.1} MPix/s)", raw_mib / secs, mpix / secs);
+    println!(
+        "  Throughput:       {:.1} MiB/s uncompressed RGBA ({:.1} MPix/s)",
+        raw_mib / secs,
+        mpix / secs
+    );
     println!(
         "  Blend modes:      {:?}",
-        rep.layers.iter().map(|l| l.written_blend_mode.as_str()).collect::<Vec<_>>()
+        rep.layers
+            .iter()
+            .map(|l| l.written_blend_mode.as_str())
+            .collect::<Vec<_>>()
     );
 
     let _ = std::fs::remove_dir_all(&tmp);

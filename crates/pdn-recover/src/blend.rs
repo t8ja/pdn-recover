@@ -138,7 +138,10 @@ impl BlendMode {
 
     /// True if OpenRaster 0.0.3 has no exact native equivalent for this Paint.NET blend mode.
     pub fn is_ora_unsupported(self) -> bool {
-        matches!(self, Self::Reflect | Self::Glow | Self::Negation | Self::Xor)
+        matches!(
+            self,
+            Self::Reflect | Self::Glow | Self::Negation | Self::Xor
+        )
     }
 }
 

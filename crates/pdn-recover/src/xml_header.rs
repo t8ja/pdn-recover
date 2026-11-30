@@ -174,7 +174,12 @@ pub fn extract_thumbnail(xml_bytes: &[u8], out_dir: &Path, stem: &str) -> Option
 }
 
 /// Encode an RGBA8 buffer to PNG bytes in memory.
-pub fn encode_rgba_png(rgba: &[u8], width: u32, height: u32, fast: bool) -> anyhow::Result<Vec<u8>> {
+pub fn encode_rgba_png(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    fast: bool,
+) -> anyhow::Result<Vec<u8>> {
     let mut out = Vec::with_capacity((width as usize * height as usize).min(2 * 1024 * 1024));
     {
         let mut encoder = png::Encoder::new(&mut out, width, height);
@@ -192,7 +197,12 @@ pub fn encode_rgba_png(rgba: &[u8], width: u32, height: u32, fast: bool) -> anyh
 }
 
 /// High-quality Lanczos-3 thumbnail downscaler fitting within `max_dim x max_dim`.
-pub fn make_thumbnail_rgba(src: &[u8], width: u32, height: u32, max_dim: u32) -> (Vec<u8>, u32, u32) {
+pub fn make_thumbnail_rgba(
+    src: &[u8],
+    width: u32,
+    height: u32,
+    max_dim: u32,
+) -> (Vec<u8>, u32, u32) {
     if width == 0 || height == 0 {
         return (vec![0, 0, 0, 0], 1, 1);
     }

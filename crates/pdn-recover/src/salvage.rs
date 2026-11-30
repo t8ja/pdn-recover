@@ -170,7 +170,11 @@ fn is_valid_memblock_header(buf: &[u8], pos: usize, total_layer_bytes: usize) ->
     None
 }
 
-fn find_first_deferred_offset(buf: &[u8], search_start: usize, total_layer_bytes: usize) -> Option<usize> {
+fn find_first_deferred_offset(
+    buf: &[u8],
+    search_start: usize,
+    total_layer_bytes: usize,
+) -> Option<usize> {
     if is_valid_memblock_header(buf, search_start, total_layer_bytes).is_some() {
         return Some(search_start);
     }
@@ -183,7 +187,9 @@ fn find_first_deferred_offset(buf: &[u8], search_start: usize, total_layer_bytes
         let gz_pos = pos + rel;
         if gz_pos >= 13 {
             let cand = gz_pos - 13;
-            if cand >= search_start && is_valid_memblock_header(buf, cand, total_layer_bytes).is_some() {
+            if cand >= search_start
+                && is_valid_memblock_header(buf, cand, total_layer_bytes).is_some()
+            {
                 return Some(cand);
             }
         }
@@ -211,35 +217,36 @@ pub fn locate_and_carve_layers(
         .max(nrbf_memblock_count);
     let mut layers: Vec<LayerRecovery> = Vec::with_capacity(target_count.max(1));
 
-    let make_layer = |idx: usize, chunk_size: u32, fmt_ver: u8, hdr_off: Option<usize>| -> LayerRecovery {
-        let meta = nrbf_layers.get(idx);
-        let bm = meta.and_then(|m| m.blend_mode);
-        LayerRecovery {
-            index: idx,
-            name: meta
-                .map(|m| m.name.clone())
-                .unwrap_or_else(|| format!("Layer {idx}")),
-            width,
-            height,
-            opacity: meta.map(|m| m.opacity).unwrap_or(255),
-            visible: meta.map(|m| m.visible).unwrap_or(true),
-            is_background: meta.map(|m| m.is_background).unwrap_or(idx == 0),
-            blend_mode: bm.unwrap_or(BlendMode::Normal),
-            blend_source: if bm.is_some() {
-                "nrbf".to_string()
-            } else {
-                "default".to_string()
-            },
-            written_blend_mode: "-".to_string(),
-            chunk_size,
-            format_version: fmt_ver,
-            header_offset: hdr_off,
-            chunks: BTreeMap::new(),
-            intact_chunks: 0,
-            salvaged_chunks: 0,
-            missing_chunks: 0,
-        }
-    };
+    let make_layer =
+        |idx: usize, chunk_size: u32, fmt_ver: u8, hdr_off: Option<usize>| -> LayerRecovery {
+            let meta = nrbf_layers.get(idx);
+            let bm = meta.and_then(|m| m.blend_mode);
+            LayerRecovery {
+                index: idx,
+                name: meta
+                    .map(|m| m.name.clone())
+                    .unwrap_or_else(|| format!("Layer {idx}")),
+                width,
+                height,
+                opacity: meta.map(|m| m.opacity).unwrap_or(255),
+                visible: meta.map(|m| m.visible).unwrap_or(true),
+                is_background: meta.map(|m| m.is_background).unwrap_or(idx == 0),
+                blend_mode: bm.unwrap_or(BlendMode::Normal),
+                blend_source: if bm.is_some() {
+                    "nrbf".to_string()
+                } else {
+                    "default".to_string()
+                },
+                written_blend_mode: "-".to_string(),
+                chunk_size,
+                format_version: fmt_ver,
+                header_offset: hdr_off,
+                chunks: BTreeMap::new(),
+                intact_chunks: 0,
+                salvaged_chunks: 0,
+                missing_chunks: 0,
+            }
+        };
 
     let mut cur_opt = first_off;
     let max_layers = if target_count > 0 { target_count } else { 256 };
@@ -304,7 +311,8 @@ pub fn locate_and_carve_layers(
             }
 
             let chunk_num = u32::from_be_bytes(buf[cur..cur + 4].try_into().unwrap());
-            let mut comp_size = u32::from_be_bytes(buf[cur + 4..cur + 8].try_into().unwrap()) as usize;
+            let mut comp_size =
+                u32::from_be_bytes(buf[cur + 4..cur + 8].try_into().unwrap()) as usize;
             let gz_pos = cur + 8;
 
             if (chunk_num as usize) < num_chunks && &buf[gz_pos..gz_pos + 3] == GZIP_MAGIC {
@@ -317,8 +325,10 @@ pub fn locate_and_carve_layers(
                 let mut is_truncated = next_cur > size;
 
                 if !is_truncated && chunks_read + 1 < num_chunks && next_cur + 11 <= size {
-                    let n_cnum = u32::from_be_bytes(buf[next_cur..next_cur + 4].try_into().unwrap());
-                    let next_is_mb = is_valid_memblock_header(buf, next_cur, total_layer_bytes).is_some();
+                    let n_cnum =
+                        u32::from_be_bytes(buf[next_cur..next_cur + 4].try_into().unwrap());
+                    let next_is_mb =
+                        is_valid_memblock_header(buf, next_cur, total_layer_bytes).is_some();
                     let next_is_chunk = (n_cnum as usize) < num_chunks
                         && &buf[next_cur + 8..next_cur + 11] == GZIP_MAGIC;
                     if !next_is_mb && !next_is_chunk {
@@ -361,7 +371,8 @@ pub fn locate_and_carve_layers(
                             break;
                         }
                         if next_gz >= 13
-                            && is_valid_memblock_header(buf, next_gz - 13, total_layer_bytes).is_some()
+                            && is_valid_memblock_header(buf, next_gz - 13, total_layer_bytes)
+                                .is_some()
                         {
                             cur = next_gz - 13;
                             break;
@@ -415,7 +426,7 @@ pub fn swizzle_bgra_rgba_inplace(buf: &mut [u8]) {
 
 #[inline]
 fn swizzle_scalar(buf: &mut [u8]) {
-    for px in buf.chunks_exact_mut(4) {
+    for px in buf.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
 }
@@ -429,17 +440,17 @@ unsafe fn swizzle_avx2(buf: &mut [u8]) {
     use std::arch::x86_64::*;
 
     let mask = _mm256_setr_epi8(
-        2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
-        2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
+        2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15, 2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11,
+        14, 13, 12, 15,
     );
-    let mut chunks = buf.chunks_exact_mut(32);
-    for chunk in &mut chunks {
+    let (chunks, rem) = buf.as_chunks_mut::<32>();
+    for chunk in chunks {
         let ptr = chunk.as_mut_ptr() as *mut __m256i;
         let v = _mm256_loadu_si256(ptr);
         let swapped = _mm256_shuffle_epi8(v, mask);
         _mm256_storeu_si256(ptr, swapped);
     }
-    swizzle_scalar(chunks.into_remainder());
+    swizzle_scalar(rem);
 }
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -451,14 +462,14 @@ unsafe fn swizzle_ssse3(buf: &mut [u8]) {
     use std::arch::x86_64::*;
 
     let mask = _mm_setr_epi8(2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
-    let mut chunks = buf.chunks_exact_mut(16);
-    for chunk in &mut chunks {
+    let (chunks, rem) = buf.as_chunks_mut::<16>();
+    for chunk in chunks {
         let ptr = chunk.as_mut_ptr() as *mut __m128i;
         let v = _mm_loadu_si128(ptr);
         let swapped = _mm_shuffle_epi8(v, mask);
         _mm_storeu_si128(ptr, swapped);
     }
-    swizzle_scalar(chunks.into_remainder());
+    swizzle_scalar(rem);
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -466,13 +477,13 @@ unsafe fn swizzle_ssse3(buf: &mut [u8]) {
 unsafe fn swizzle_neon(buf: &mut [u8]) {
     use std::arch::aarch64::*;
     let idx = vld1q_u8([2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15].as_ptr());
-    let mut chunks = buf.chunks_exact_mut(16);
-    for chunk in &mut chunks {
+    let (chunks, rem) = buf.as_chunks_mut::<16>();
+    for chunk in chunks {
         let v = vld1q_u8(chunk.as_ptr());
         let swapped = vqtbl1q_u8(v, idx);
         vst1q_u8(chunk.as_mut_ptr(), swapped);
     }
-    swizzle_scalar(chunks.into_remainder());
+    swizzle_scalar(rem);
 }
 
 /// Decompress, salvage, and SIMD-swizzle all layers in parallel directly into RGBA8 buffers.
@@ -500,20 +511,27 @@ pub fn parallel_reconstruct_layers(buf: &[u8], layers: &mut [LayerRecovery]) -> 
 
             let stats: Vec<(u32, bool, bool, usize)> = chunk_slices
                 .into_par_iter()
-                .map_init(libdeflater::Decompressor::new, |decomp, (c_idx, dst_slice)| {
-                    let c_u32 = c_idx as u32;
-                    if let Some(rec) = layer.chunks.get(&c_u32) {
-                        let end_off = buf.len().min(rec.file_offset + rec.compressed_size);
-                        let raw_slice = &buf[rec.file_offset..end_off];
-                        let (is_corrupt, salvaged) =
-                            decompress_or_salvage_into(raw_slice, dst_slice, rec.is_gzip, decomp);
-                        // In-place SIMD BGRA -> RGBA swizzle right while chunk is hot in L1/L2 cache!
-                        swizzle_bgra_rgba_inplace(dst_slice);
-                        (c_u32, true, rec.corrupted || is_corrupt, salvaged)
-                    } else {
-                        (c_u32, false, false, 0)
-                    }
-                })
+                .map_init(
+                    libdeflater::Decompressor::new,
+                    |decomp, (c_idx, dst_slice)| {
+                        let c_u32 = c_idx as u32;
+                        if let Some(rec) = layer.chunks.get(&c_u32) {
+                            let end_off = buf.len().min(rec.file_offset + rec.compressed_size);
+                            let raw_slice = &buf[rec.file_offset..end_off];
+                            let (is_corrupt, salvaged) = decompress_or_salvage_into(
+                                raw_slice,
+                                dst_slice,
+                                rec.is_gzip,
+                                decomp,
+                            );
+                            // In-place SIMD BGRA -> RGBA swizzle right while chunk is hot in L1/L2 cache!
+                            swizzle_bgra_rgba_inplace(dst_slice);
+                            (c_u32, true, rec.corrupted || is_corrupt, salvaged)
+                        } else {
+                            (c_u32, false, false, 0)
+                        }
+                    },
+                )
                 .collect();
 
             let mut intact = 0usize;

@@ -6,7 +6,9 @@ use crate::composite::composite_rgba_layers;
 use crate::nrbf::{
     find_nrbf_start, synthesize_nrbf_from_template, NrbfReader, ReferenceTemplate, SynthLayerSpec,
 };
-use crate::salvage::{inflate_full_body_stream, swizzle_bgra_rgba_inplace, LayerRecovery, DEFAULT_CHUNK_SIZE};
+use crate::salvage::{
+    inflate_full_body_stream, swizzle_bgra_rgba_inplace, LayerRecovery, DEFAULT_CHUNK_SIZE,
+};
 use crate::xml_header::{
     build_clean_xml_header, encode_rgba_png, make_thumbnail_rgba, parse_or_carve_xml, PDN_MAGIC,
 };
@@ -20,6 +22,7 @@ use zip::{CompressionMethod, ZipWriter};
 
 /// Encode all deferred layer pixel blocks in parallel using `libdeflater` (SIMD GZip)
 /// with per-chunk on-the-fly RGBA -> BGRA SIMD swizzling (zero full-layer copies!).
+#[allow(clippy::too_many_arguments)]
 pub fn encode_deferred_pixel_blocks(
     rgba_layers: &[Vec<u8>],
     layers_meta: &[LayerRecovery],
@@ -51,8 +54,7 @@ pub fn encode_deferred_pixel_blocks(
 
     for b_idx in 0..req_blocks {
         if b_idx < rgba_layers.len() {
-            let cs = forced_chunk_size
-                .unwrap_or_else(|| layers_meta[b_idx].chunk_size) as usize;
+            let cs = forced_chunk_size.unwrap_or_else(|| layers_meta[b_idx].chunk_size) as usize;
             block_chunk_sizes.push(cs as u32);
             let data = rgba_layers[b_idx].as_slice();
             for (c_idx, slice) in data.chunks(cs).enumerate() {
@@ -66,7 +68,10 @@ pub fn encode_deferred_pixel_blocks(
         } else {
             let cs = default_cs as usize;
             block_chunk_sizes.push(default_cs);
-            let exp_len = fallback_lengths.get(b_idx).copied().unwrap_or(layer_byte_len);
+            let exp_len = fallback_lengths
+                .get(b_idx)
+                .copied()
+                .unwrap_or(layer_byte_len);
             let num_chunks = exp_len.div_ceil(cs).max(1);
             for c_idx in 0..num_chunks {
                 let start = c_idx * cs;

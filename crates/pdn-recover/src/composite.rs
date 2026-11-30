@@ -86,7 +86,13 @@ pub fn composite_rgba_layers(
         .iter()
         .zip(layers_meta.iter())
         .filter(|(_, m)| m.visible && m.opacity > 0)
-        .map(|(buf, m)| (buf.as_slice(), m.opacity as f32 * (1.0 / 255.0), m.blend_mode))
+        .map(|(buf, m)| {
+            (
+                buf.as_slice(),
+                m.opacity as f32 * (1.0 / 255.0),
+                m.blend_mode,
+            )
+        })
         .collect();
 
     if active.is_empty() {

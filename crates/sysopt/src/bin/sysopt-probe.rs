@@ -101,7 +101,12 @@ fn main() {
     );
     println!("GPU:     {}", p.gpu.offload_reason);
     println!("\n=== Adaptive Execution Plan ({:?}) ===", pl.workload);
-    println!("Threads: {} | I/O Concurrency: {} ({})", pl.compute_threads, pl.io_concurrency, pl.io_strategy.as_str());
+    println!(
+        "Threads: {} | I/O Concurrency: {} ({})",
+        pl.compute_threads,
+        pl.io_concurrency,
+        pl.io_strategy.as_str()
+    );
     println!(
         "Budget:  {:.2} GiB | L2 Stripe: {} KiB | Deflate Level: {}",
         pl.memory_budget_bytes as f64 / (1024.0 * 1024.0 * 1024.0),

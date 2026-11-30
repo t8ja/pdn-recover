@@ -16,7 +16,9 @@ pub mod storage;
 pub use cpu::{CpuProfile, SimdTier};
 pub use gpu::{GpuDevice, GpuProfile};
 pub use memory::{MemoryPressure, MemoryProfile};
-pub use planner::{ExecutionPlan, GpuDecision, MemoryBudget, MemoryPermit, PlanOverrides, WorkloadKind};
+pub use planner::{
+    ExecutionPlan, GpuDecision, MemoryBudget, MemoryPermit, PlanOverrides, WorkloadKind,
+};
 pub use storage::{IoStrategy, StorageClass, StorageProfile};
 
 use serde::{Deserialize, Serialize};

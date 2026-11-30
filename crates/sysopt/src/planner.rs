@@ -34,8 +34,13 @@ pub struct PlanOverrides {
 /// GPU offload recommendation produced by the planner.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum GpuDecision {
-    UseGpu { device_name: String, free_vram_mib: u64 },
-    CpuOnly { reason: String },
+    UseGpu {
+        device_name: String,
+        free_vram_mib: u64,
+    },
+    CpuOnly {
+        reason: String,
+    },
 }
 
 /// Concrete, ready-to-apply execution parameters derived from host telemetry.
@@ -57,7 +62,11 @@ pub struct ExecutionPlan {
 
 impl ExecutionPlan {
     /// Synthesize an optimal execution plan for `profile`, `workload`, and optional `overrides`.
-    pub fn build(profile: &SystemProfile, workload: WorkloadKind, overrides: &PlanOverrides) -> Self {
+    pub fn build(
+        profile: &SystemProfile,
+        workload: WorkloadKind,
+        overrides: &PlanOverrides,
+    ) -> Self {
         let mut rationale = Vec::new();
 
         // 1. Worker thread sizing
@@ -65,7 +74,9 @@ impl ExecutionPlan {
             WorkloadKind::CompressionHeavy | WorkloadKind::MixedPipeline => {
                 // Independent deflate/inflate chunks scale strongly across SMT threads (e.g. 12 threads on Zen 2 6c/12t).
                 // Leave 1 thread headroom only on high-core-count boxes under heavy memory pressure.
-                if profile.memory.pressure == MemoryPressure::Critical && profile.cpu.logical_cores > 2 {
+                if profile.memory.pressure == MemoryPressure::Critical
+                    && profile.cpu.logical_cores > 2
+                {
                     profile.cpu.physical_cores
                 } else {
                     profile.cpu.logical_cores
@@ -74,12 +85,16 @@ impl ExecutionPlan {
             WorkloadKind::ComputeBound => profile.cpu.physical_cores,
             WorkloadKind::ImageProcessing => {
                 if profile.cpu.has_smt && profile.cpu.logical_cores >= 8 {
-                    profile.cpu.logical_cores.saturating_sub(1).max(profile.cpu.physical_cores)
+                    profile
+                        .cpu
+                        .logical_cores
+                        .saturating_sub(1)
+                        .max(profile.cpu.physical_cores)
                 } else {
                     profile.cpu.logical_cores
                 }
             }
-            WorkloadKind::StreamingIo => profile.cpu.physical_cores.min(4).max(1),
+            WorkloadKind::StreamingIo => profile.cpu.physical_cores.clamp(1, 4),
         };
         let compute_threads = overrides.threads.unwrap_or(auto_threads).max(1);
         rationale.push(format!(
@@ -92,9 +107,14 @@ impl ExecutionPlan {
         ));
 
         // 2. Storage-aware I/O scheduling (input + output device aware!)
-        let same_device_io = profile.input_storage.same_physical_device(&profile.output_storage);
+        let same_device_io = profile
+            .input_storage
+            .same_physical_device(&profile.output_storage);
         let base_io_strategy = if let Some(forced) = overrides.io_strategy {
-            rationale.push(format!("I/O strategy overridden by user: {}", forced.as_str()));
+            rationale.push(format!(
+                "I/O strategy overridden by user: {}",
+                forced.as_str()
+            ));
             forced
         } else if profile.input_storage.class.is_rotational()
             || (same_device_io && profile.output_storage.class.is_rotational())
@@ -112,7 +132,10 @@ impl ExecutionPlan {
                 profile.output_storage.mount_point
             ));
             IoStrategy::Sequential
-        } else if matches!(profile.input_storage.class, StorageClass::Nvme | StorageClass::Tmpfs) {
+        } else if matches!(
+            profile.input_storage.class,
+            StorageClass::Nvme | StorageClass::Tmpfs
+        ) {
             rationale.push(format!(
                 "Detected {} on {} — enabling parallel multi-file I/O pipeline",
                 profile.input_storage.class.as_str(),
@@ -146,7 +169,11 @@ impl ExecutionPlan {
             profile.memory.available_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
             profile.memory.total_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
             profile.memory.pressure.as_str(),
-            if profile.memory.has_zram { ", zram active" } else { "" }
+            if profile.memory.has_zram {
+                ", zram active"
+            } else {
+                ""
+            }
         ));
 
         // 4. L2-cache-friendly stripe sizing for pixel/buffer tiling
@@ -155,10 +182,13 @@ impl ExecutionPlan {
         let stripe_bytes = (l2 / 4).clamp(64 * 1024, 512 * 1024);
 
         // 5. Adaptive compression level (libdeflate level 6 matches/beats zlib-9 speed & ratio)
-        let compression_level = overrides.compression_level.unwrap_or(match workload {
-            WorkloadKind::CompressionHeavy | WorkloadKind::MixedPipeline => 6,
-            _ => 4,
-        }).clamp(1, 12);
+        let compression_level = overrides
+            .compression_level
+            .unwrap_or(match workload {
+                WorkloadKind::CompressionHeavy | WorkloadKind::MixedPipeline => 6,
+                _ => 4,
+            })
+            .clamp(1, 12);
 
         // 6. GPU offload policy (never starve co-resident LLM/compute servers)
         let gpu_decision = if profile.gpu.offload_recommended {

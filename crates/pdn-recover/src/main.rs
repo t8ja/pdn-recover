@@ -44,7 +44,11 @@ struct Cli {
     target: Option<PathBuf>,
 
     /// Destination directory for recovered output.
-    #[arg(short = 'o', long = "output-dir", default_value = "./pdn_recovered_output")]
+    #[arg(
+        short = 'o',
+        long = "output-dir",
+        default_value = "./pdn_recovered_output"
+    )]
     output_dir: PathBuf,
 
     /// Optional healthy .pdn file to override the embedded Paint.NET v3.5.11 NRBF schema.
@@ -118,10 +122,7 @@ fn print_sysinfo(opt: &OptimizationReport, as_json: bool) {
     let mut t = Table::new();
     t.load_preset(UTF8_FULL);
     t.set_header(vec!["Subsystem", "Detected Telemetry & Adaptive Decision"]);
-    t.add_row(vec![
-        "Host / OS",
-        &format!("{} — {}", p.hostname, p.os),
-    ]);
+    t.add_row(vec!["Host / OS", &format!("{} — {}", p.hostname, p.os)]);
     t.add_row(vec![
         "CPU & SIMD",
         &format!(
@@ -193,7 +194,11 @@ fn print_diag(r: &PdnRecoveryReport) {
         r.height,
         r.expected_layers,
         if r.magic_intact { "OK" } else { "CARVED" },
-        if r.header_len_intact { "OK" } else { "REPAIRED" }
+        if r.header_len_intact {
+            "OK"
+        } else {
+            "REPAIRED"
+        }
     );
     if r.nrbf_ok {
         println!(
@@ -288,7 +293,11 @@ fn print_batch_summary(reports: &[PdnRecoveryReport]) {
         let ok_c: usize = r.layers.iter().map(|l| l.intact_chunks).sum();
         let salv_c: usize = r.layers.iter().map(|l| l.salvaged_chunks).sum();
         let miss_c: usize = r.layers.iter().map(|l| l.missing_chunks).sum();
-        let audit = if r.self_audit_verified { "PASS" } else { "FAIL" };
+        let audit = if r.self_audit_verified {
+            "PASS"
+        } else {
+            "FAIL"
+        };
         let out_name = r
             .repaired_pdn_path
             .as_ref()
@@ -333,10 +342,7 @@ fn main() -> ExitCode {
 fn run() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
 
-    let probe_in = cli
-        .target
-        .as_deref()
-        .unwrap_or_else(|| Path::new("."));
+    let probe_in = cli.target.as_deref().unwrap_or_else(|| Path::new("."));
     let overrides = PlanOverrides {
         threads: cli.threads,
         io_strategy: match cli.io_mode {

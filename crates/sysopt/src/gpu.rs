@@ -169,7 +169,7 @@ fn probe_linux_drm() -> Vec<GpuDevice> {
                 });
             }
         }
-        return devices;
+        devices
     }
     #[cfg(not(target_os = "linux"))]
     {

@@ -5,9 +5,7 @@ use pdn_recover::composite::composite_rgba_layers;
 use pdn_recover::export::{
     encode_deferred_pixel_blocks, generate_compat_test_pdn, verify_written_pdn, write_pdn_file,
 };
-use pdn_recover::nrbf::{
-    carve_blend_modes_binary, synthesize_nrbf_from_template, SynthLayerSpec,
-};
+use pdn_recover::nrbf::{carve_blend_modes_binary, synthesize_nrbf_from_template, SynthLayerSpec};
 use pdn_recover::pipeline::{process_pdn_file, OutputMode, RecoveryOptions};
 use pdn_recover::salvage::LayerRecovery;
 use pdn_recover::template::load_embedded_template;
@@ -16,11 +14,8 @@ use std::path::{Path, PathBuf};
 use sysopt::{OptimizationReport, PlanOverrides, WorkloadKind};
 
 fn make_temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "pdn_recover_test_{}_{}",
-        name,
-        std::process::id()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("pdn_recover_test_{}_{}", name, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -70,13 +65,21 @@ fn test_corrupted_header_and_truncated_chunk_roundtrip() {
     };
     let report = process_pdn_file(&corrupted_pdn, &out_pdn, Path::new("."), &opts, None);
 
-    assert!(report.error.is_none(), "unexpected error: {:?}", report.error);
+    assert!(
+        report.error.is_none(),
+        "unexpected error: {:?}",
+        report.error
+    );
     assert!(report.repaired_pdn_path.as_ref().unwrap().exists());
     assert!(report.self_audit_verified);
     assert_eq!(report.width, 256);
     assert_eq!(report.height, 256);
     assert_eq!(
-        report.layers.iter().map(|l| l.blend_mode).collect::<Vec<_>>(),
+        report
+            .layers
+            .iter()
+            .map(|l| l.blend_mode)
+            .collect::<Vec<_>>(),
         vec![BlendMode::Normal, BlendMode::Multiply, BlendMode::Overlay]
     );
     assert_eq!(
@@ -146,7 +149,7 @@ fn test_all_14_blend_modes_roundtrip_and_binary_carver() {
             missing_chunks: 0,
         });
         let mut buf = vec![0u8; (w * h * 4) as usize];
-        for px in buf.chunks_exact_mut(4) {
+        for px in buf.as_chunks_mut::<4>().0 {
             px[0] = ((idx * 17) & 0xFF) as u8;
             px[1] = 128;
             px[2] = 200;
@@ -164,9 +167,17 @@ fn test_all_14_blend_modes_roundtrip_and_binary_carver() {
     // Write full 14-layer .pdn and verify readback
     let comp = composite_rgba_layers(&rgba_layers, &layers_meta, w, h, 16);
     let xml = build_clean_xml_header(w, h, 14, &comp).unwrap();
-    let deferred =
-        encode_deferred_pixel_blocks(&rgba_layers, &layers_meta, 14, &[], w, h, Some(tpl.chunk_size), 6)
-            .unwrap();
+    let deferred = encode_deferred_pixel_blocks(
+        &rgba_layers,
+        &layers_meta,
+        14,
+        &[],
+        w,
+        h,
+        Some(tpl.chunk_size),
+        6,
+    )
+    .unwrap();
     let out_pdn = tmp.join("all_14_modes.pdn");
     write_pdn_file(&out_pdn, &xml, &tpl.body_prefix, &nrbf, &deferred, false, 6).unwrap();
 

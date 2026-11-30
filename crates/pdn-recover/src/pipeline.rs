@@ -209,8 +209,14 @@ pub fn process_pdn_file(
         error: None,
     };
 
-    if let Err(err) = process_pdn_inner(pdn_path, out_root, rel_parent, opts, mem_budget, &mut report)
-    {
+    if let Err(err) = process_pdn_inner(
+        pdn_path,
+        out_root,
+        rel_parent,
+        opts,
+        mem_budget,
+        &mut report,
+    ) {
         report.error = Some(err.to_string());
     }
     report.elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -395,16 +401,15 @@ fn process_pdn_inner(
     );
 
     // 9. Synthesize & write repaired .pdn (with native NRBF self-audit!)
-    let clean_xml = build_clean_xml_header(
-        report.width,
-        report.height,
-        report.layers.len(),
-        &comp_rgba,
-    )?;
+    let clean_xml =
+        build_clean_xml_header(report.width, report.height, report.layers.len(), &comp_rgba)?;
 
     let can_use_orig = opts.keep_orig_nrbf
         && report.nrbf_ok
-        && report.nrbf_end_offset.map(|e| e > nrbf_start).unwrap_or(false)
+        && report
+            .nrbf_end_offset
+            .map(|e| e > nrbf_start)
+            .unwrap_or(false)
         && report.nrbf_memblock_lengths.len() == rgba_layers.len();
 
     let mut wrote_pdn = false;
@@ -434,7 +439,7 @@ fn process_pdn_inner(
         match verify_written_pdn(&repaired_pdn) {
             Ok((_, _, modes)) => {
                 report.self_audit_verified = true;
-                for (l, m) in report.layers.iter_mut().zip(modes.into_iter()) {
+                for (l, m) in report.layers.iter_mut().zip(modes) {
                     l.written_blend_mode = m.as_str().to_string();
                 }
                 wrote_pdn = true;
@@ -457,12 +462,8 @@ fn process_pdn_inner(
                 blend_mode: l.blend_mode,
             })
             .collect();
-        let synth_nrbf = synthesize_nrbf_from_template(
-            report.width,
-            report.height,
-            &specs,
-            opts.ref_tpl,
-        )?;
+        let synth_nrbf =
+            synthesize_nrbf_from_template(report.width, report.height, &specs, opts.ref_tpl)?;
 
         let mut self_check = NrbfReader::new(&synth_nrbf, 0);
         if !self_check.parse() {
@@ -502,7 +503,7 @@ fn process_pdn_inner(
             Ok((_, _, modes)) => {
                 report.self_audit_verified = true;
                 report.self_audit_error.clear();
-                for (l, m) in report.layers.iter_mut().zip(modes.into_iter()) {
+                for (l, m) in report.layers.iter_mut().zip(modes) {
                     l.written_blend_mode = m.as_str().to_string();
                 }
             }
@@ -606,7 +607,10 @@ where
 {
     let mem_budget = MemoryBudget::new(opts.plan.memory_budget_bytes);
 
-    if opts.plan.io_strategy == IoStrategy::Sequential || targets.len() <= 1 || opts.plan.io_concurrency <= 1 {
+    if opts.plan.io_strategy == IoStrategy::Sequential
+        || targets.len() <= 1
+        || opts.plan.io_concurrency <= 1
+    {
         return targets
             .iter()
             .map(|p| {
