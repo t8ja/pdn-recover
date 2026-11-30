@@ -1,0 +1,19 @@
+[package]
+name = "sysopt"
+description = "Reusable hardware auto-detection and adaptive execution optimization engine for CPU, SIMD, RAM/zram, storage (HDD/SSD/NVMe), and GPU contention awareness."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "sysopt-probe"
+path = "src/bin/sysopt-probe.rs"

@@ -1,74 +1,116 @@
 # pdn-recover
 
-Forensic recovery and binary repair tool for corrupted **Paint.NET (`.pdn`)** files.
+High-performance forensic recovery and binary repair tool for corrupted **Paint.NET (`.pdn`)** files — rewritten in **Rust** and powered by **`sysopt`**, a reusable adaptive hardware detection & optimization engine.
 
-`pdn-recover` fixes broken `PDN3` / XML headers, reconstructs damaged `.NET BinaryFormatter` (MS-NRBF) metadata graphs, carves and salvages truncated or CRC-damaged per-layer GZip pixel strips in parallel, and preserves layer names, opacity, visibility, and all 14 Paint.NET blend modes.
+`pdn-recover` fixes broken `PDN3` / XML headers, reconstructs damaged `.NET BinaryFormatter` (MS-NRBF) metadata graphs, carves and salvages truncated or CRC-damaged per-layer GZip pixel strips in parallel, and preserves layer names, opacity, visibility, and all **14 Paint.NET blend modes**.
 
-## Features
-- **Zero External Assets Needed:** Ships with a compact, pixel-free Paint.NET v3.5.11 MS-NRBF metadata template (natively opened by Paint.NET 3.5.11, 4.x, and 5.x).
-- **Triple-Engine Blend Mode Recovery:** Combines a fault-tolerant MS-NRBF parser, a pre-synthesis `pypdn` probe, and a raw binary NRBF carver so blend modes (`Normal`, `Multiply`, `Additive`, `ColorBurn`, `ColorDodge`, `Reflect`, `Glow`, `Overlay`, `Difference`, `Negation`, `Lighten`, `Darken`, `Screen`, `Xor`) survive even when metadata is damaged.
-- **Parallel Chunk Salvage:** Uses `mmap` + multi-threaded GZip carving to recover intact pixel data up to the exact corrupted deflate bit without shifting scanline stride.
-- **Single-File or Batch Directory Processing:** Outputs either the full recovery bundle (`.pdn`, `.ora`, `_composite.png`, individual layer PNGs, thumbnail, JSON audit) or strictly repaired `.pdn` files (`--pdn-only`).
+---
 
-## Installation
+## Why Rust + `sysopt`?
 
-Python **3.10–3.12** is required (`pypdn` depends on `numpy < 2`).
+Designed for peak efficiency both on mixed-storage multi-core workstations (such as an AMD Ryzen 5 3600 Zen 2 with NVMe + SATA SSD + spinning HDDs, zram swap, and a GPU occupied by co-resident AI workloads like `llama-server`) **and on any arbitrary system**:
 
+- **Zero Runtime Dependencies:** Single native binary — eliminates the legacy Python 3.10–3.12 + `numpy < 2` + `pypdn` constraint.
+- **Dual-Engine Parallel Chunk Salvage:** Uses `libdeflater` (SIMD AVX2/PCLMULQDQ) directly into pre-allocated layer buffers for intact strips, seamlessly falling back to streaming `flate2` GZip & raw-Deflate salvage up to the exact corrupted bit without shifting scanline stride.
+- **Runtime-Dispatched SIMD Kernels:** In-place BGRA↔RGBA swizzling via **AVX2** (`_mm256_shuffle_epi8`), **SSSE3**, or **ARM NEON**, plus SIMD `memchr::memmem` binary carving.
+- **L2-Cache-Tiled Parallel 14-Mode Compositor:** Streams L2-cache-hot row stripes across Rayon workers instead of allocating full-canvas `float32` buffers (dramatically reducing peak RAM on 4K/8K multi-layer canvases).
+- **Zero-Disk-I/O Multi-Engine Blend Recovery:** Combines fault-tolerant MS-NRBF graph traversal, schema-agnostic layer inspection, and SIMD raw binary carving directly in memory.
+- **Reusable `sysopt` Engine (`crates/sysopt`):** Automatically detects CPU topology, cache hierarchy, SIMD tier, live RAM/zram pressure, path-specific storage media (**NVMe vs. SATA SSD vs. spinning HDD vs. tmpfs**), and **live GPU VRAM occupancy** — tuning thread counts, sequential vs. parallel I/O scheduling, and an OOM-safe working-set `MemoryBudget`.
+
+---
+
+## Building
+
+Requires a Rust toolchain (`rustup` / `cargo`).
+
+### Option A: Auto-tuned native CPU build (Recommended)
+Compiles with `-C target-cpu=native` to unlock full local ISA instructions (e.g., Zen 2 AVX2+FMA+BMI2, AVX-512, or ARM NEON):
 ```bash
 git clone https://github.com/t8ja/pdn-recover.git
 cd pdn-recover
-
-# Option A: Conda
-conda create -y -n pdn-recover python=3.11
-conda activate pdn-recover
-pip install -e .
-
-# Option B: Standard venv
-python3.11 -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e .
+./build-native.sh
 ```
 
+### Option B: Portable release build (runtime SIMD dispatch)
+```bash
+cargo build --release --workspace
+```
+
+Binaries are written to `target/release/pdn-recover` and `target/release/sysopt-probe`.
+
+---
+
 ## Usage
+
+### Inspect auto-detected hardware & optimization plan
+```bash
+pdn-recover --sysinfo
+pdn-recover --sysinfo --json
+```
 
 ### Repair a single corrupted `.pdn` file (exports all formats)
 ```bash
 pdn-recover broken.pdn -o ./recovered
 ```
-
 Outputs inside `./recovered/broken_recovered/`:
-- `broken_repaired.pdn` — native repaired Paint.NET project with exact blend modes
+- `broken_repaired.pdn` — native repaired Paint.NET project with exact blend modes (self-audited)
 - `broken_layered.ora` — OpenRaster layered archive for Pinta, Krita, and GIMP
 - `broken_composite.png` — flattened preview image
 - `layer_XX_<name>_<blend>.png` — individual lossless PNG layers
 - `broken_thumbnail.png` — carved XML preview thumbnail (if intact)
-- `broken_layers_metadata.json` — per-layer recovery and blend-mode audit
+- `broken_layers_metadata.json` — per-layer recovery, chunk, and blend-mode audit
 
 ### Batch-repair a directory (repaired `.pdn` files only)
 ```bash
 pdn-recover ./corrupted_folder/ --pdn-only -o ./repaired_pdns
 ```
+`sysopt` automatically checks whether `./corrupted_folder/` and `./repaired_pdns` sit on a **spinning HDD** (using seek-avoiding sequential file reads + `posix_fadvise` while saturating all CPU cores) or an **NVMe/SSD** (pipelining multiple files concurrently within a safe RAM budget).
 
 ### Inspect & audit blend modes without writing files
 ```bash
 pdn-recover broken.pdn --inspect --diag
 ```
 
-### Optional: Clone a specific Paint.NET version's NRBF schema
-To target a different Paint.NET version's exact assembly schema, save one blank `.pdn` from that version and pass `--ref`:
+### Run built-in synthetic throughput benchmark
 ```bash
-pdn-recover broken.pdn --ref blank_reference.pdn -o ./recovered
+pdn-recover --benchmark
 ```
 
-## Notes & Limitations
-- **`.ora` vs. `.pdn` blending:** OpenRaster 0.0.3 does not support Paint.NET's 4 exclusive blend modes (`Reflect`, `Glow`, `Negation`, `Xor`) and uses SVG alpha compositing rules, so `.ora` previews may differ visually from Paint.NET. Open `*_repaired.pdn` directly in Paint.NET for identical rendering.
-- **Unrecoverable pixel regions:** Missing or zeroed GZip strips are padded with transparent pixels so the rest of the canvas remains intact and editable.
+### Optional overrides & reference schemas
+```bash
+# Clone a specific Paint.NET version's NRBF schema from one healthy blank .pdn
+pdn-recover broken.pdn --ref blank_reference.pdn -o ./recovered
+
+# Generate a 3-layer compatibility test file (Normal, Multiply, Overlay)
+pdn-recover --test-compat -o ./compat_check
+
+# Override auto-tuned parameters manually if desired
+pdn-recover ./folder --pdn-only --threads 8 --io-mode sequential --memory-budget-mb 4096
+```
+
+---
+
+## Reusing `sysopt` Across Your Other Apps
+
+The hardware auto-detection and optimization engine lives in its own standalone crate at [`crates/sysopt`](crates/sysopt/README.md):
+
+- **Rust apps:** Add `sysopt` as a Cargo dependency and call `OptimizationReport::detect_and_plan(...)` + `MemoryBudget::new(...)`.
+- **Python / Go / Node / Shell apps:** Invoke `sysopt-probe --path <input_dir> --out <output_dir> --json` to retrieve the exact same hardware profile and tuning plan as JSON.
+
+---
+
+## Evolution & Legacy Python Baseline
+
+The original Python v1.0.0 implementation is preserved both on git tag [`v1.0.0-python`](../../tags) and under [`legacy/python/`](legacy/python/) for reference and side-by-side benchmarking. See [`CHANGELOG.md`](CHANGELOG.md) for full history.
 
 ## Development & Tests
+
 ```bash
-pip install -e ".[dev]"
-pytest
+cargo test --workspace
 ```
 
-## License
+## Credits & License
+
+Co-authored by **t8ja** & **Neon**.
+
 MIT License. *Paint.NET is a trademark of dotPDN LLC; this project is an independent open-source recovery utility.*

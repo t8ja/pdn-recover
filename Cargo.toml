@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sysopt",
+    "crates/pdn-recover",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+authors = ["t8ja", "Neon <neon@antigravity.dev>"]
+license = "MIT"
+repository = "https://github.com/t8ja/pdn-recover"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
