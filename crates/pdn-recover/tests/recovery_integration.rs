@@ -6,7 +6,10 @@ use pdn_recover::export::{
     encode_deferred_pixel_blocks, generate_compat_test_pdn, verify_written_pdn, write_pdn_file,
 };
 use pdn_recover::nrbf::{carve_blend_modes_binary, synthesize_nrbf_from_template, SynthLayerSpec};
-use pdn_recover::pipeline::{process_pdn_file, OutputMode, RecoveryOptions};
+use pdn_recover::pipeline::{
+    discover_targets_with_suffix, process_batch, process_pdn_file, OutputMode, RecoveryOptions,
+    DEFAULT_REPAIRED_SUFFIX,
+};
 use pdn_recover::salvage::LayerRecovery;
 use pdn_recover::template::load_embedded_template;
 use pdn_recover::xml_header::{build_clean_xml_header, PDN_MAGIC};
@@ -62,6 +65,7 @@ fn test_corrupted_header_and_truncated_chunk_roundtrip() {
         keep_orig_nrbf: false,
         inspect_only: false,
         plan: &opt.plan,
+        repaired_suffix: DEFAULT_REPAIRED_SUFFIX,
     };
     let report = process_pdn_file(&corrupted_pdn, &out_pdn, Path::new("."), &opts, None);
 
@@ -184,6 +188,150 @@ fn test_all_14_blend_modes_roundtrip_and_binary_carver() {
     let (rw, rh, read_modes) = verify_written_pdn(&out_pdn).unwrap();
     assert_eq!((rw, rh), (w, h));
     assert_eq!(read_modes, BlendMode::ALL.to_vec());
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+fn make_corrupted_sample_bytes(tmp: &Path) -> Vec<u8> {
+    let tpl = load_embedded_template().expect("embedded template");
+    let seed_dir = tmp.join("seed_gen");
+    let (clean_pdn, _) = generate_compat_test_pdn(&tpl, &seed_dir, 6).unwrap();
+    let mut raw = std::fs::read(&clean_pdn).unwrap();
+    let orig_xml_len = (raw[4] as usize) | ((raw[5] as usize) << 8) | ((raw[6] as usize) << 16);
+    let bad_len = (orig_xml_len + 321) & 0xFF_FFFF;
+    raw[4] = (bad_len & 0xFF) as u8;
+    raw[5] = ((bad_len >> 8) & 0xFF) as u8;
+    raw[6] = ((bad_len >> 16) & 0xFF) as u8;
+    raw.truncate(raw.len() - 16);
+    raw
+}
+
+#[test]
+fn test_directory_tree_in_place_with_suffix() {
+    let tmp = make_temp_dir("tree_inplace_suffix");
+    let tpl = load_embedded_template().unwrap();
+    let corrupted_bytes = make_corrupted_sample_bytes(&tmp);
+
+    let tree = tmp.join("project_tree");
+    let p1 = tree.join("root_art.pdn");
+    let p2 = tree.join("sub_a/layer_art.pdn");
+    let p3 = tree.join("sub_a/deep/scene.pdn");
+    for p in [&p1, &p2, &p3] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, &corrupted_bytes).unwrap();
+    }
+
+    let opt = OptimizationReport::detect_and_plan(
+        &tree,
+        &tree,
+        WorkloadKind::MixedPipeline,
+        &PlanOverrides::default(),
+    );
+    let (base_root, targets) =
+        discover_targets_with_suffix(&tree, true, Some(DEFAULT_REPAIRED_SUFFIX));
+    assert_eq!(targets.len(), 3);
+
+    let opts = RecoveryOptions {
+        output_mode: OutputMode::PdnOnly,
+        ref_tpl: &tpl,
+        keep_orig_nrbf: false,
+        inspect_only: false,
+        plan: &opt.plan,
+        repaired_suffix: DEFAULT_REPAIRED_SUFFIX,
+    };
+    let reports = process_batch(&targets, &base_root, true, &tree, &opts, |_| {});
+    assert_eq!(reports.len(), 3);
+    assert!(reports
+        .iter()
+        .all(|r| r.error.is_none() && r.self_audit_verified));
+
+    // Originals stay untouched; *_repaired.pdn siblings exist in every nested directory.
+    for (orig, rep) in [
+        (&p1, tree.join("root_art_repaired.pdn")),
+        (&p2, tree.join("sub_a/layer_art_repaired.pdn")),
+        (&p3, tree.join("sub_a/deep/scene_repaired.pdn")),
+    ] {
+        assert_eq!(std::fs::read(orig).unwrap(), corrupted_bytes);
+        assert!(rep.exists());
+        let (w, h, modes) = verify_written_pdn(&rep).unwrap();
+        assert_eq!((w, h), (256, 256));
+        assert_eq!(
+            modes,
+            vec![BlendMode::Normal, BlendMode::Multiply, BlendMode::Overlay]
+        );
+    }
+
+    // Re-running discovery with the default suffix skips already-repaired files.
+    let (_, rediscovered) =
+        discover_targets_with_suffix(&tree, true, Some(DEFAULT_REPAIRED_SUFFIX));
+    assert_eq!(rediscovered.len(), 3);
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_directory_tree_in_place_without_suffix_atomic_overwrite() {
+    let tmp = make_temp_dir("tree_inplace_nosuffix");
+    let tpl = load_embedded_template().unwrap();
+    let corrupted_bytes = make_corrupted_sample_bytes(&tmp);
+    let garbage_bytes = b"NOT_A_VALID_PDN_FILE_AT_ALL".to_vec();
+
+    let tree = tmp.join("project_tree");
+    let p1 = tree.join("top.pdn");
+    let p2 = tree.join("nested/dir/artwork.pdn");
+    let p_bad = tree.join("nested/unrecoverable.pdn");
+    for (p, data) in [
+        (&p1, &corrupted_bytes),
+        (&p2, &corrupted_bytes),
+        (&p_bad, &garbage_bytes),
+    ] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, data).unwrap();
+    }
+
+    let opt = OptimizationReport::detect_and_plan(
+        &tree,
+        &tree,
+        WorkloadKind::MixedPipeline,
+        &PlanOverrides::default(),
+    );
+    let (base_root, targets) = discover_targets_with_suffix(&tree, true, None);
+    assert_eq!(targets.len(), 3);
+
+    let opts = RecoveryOptions {
+        output_mode: OutputMode::PdnOnly,
+        ref_tpl: &tpl,
+        keep_orig_nrbf: false,
+        inspect_only: false,
+        plan: &opt.plan,
+        repaired_suffix: "",
+    };
+    let reports = process_batch(&targets, &base_root, true, &tree, &opts, |_| {});
+    assert_eq!(reports.len(), 3);
+
+    // Valid corrupted files were atomically replaced in place without adding any suffix.
+    for p in [&p1, &p2] {
+        assert_ne!(std::fs::read(p).unwrap(), corrupted_bytes);
+        let (w, h, modes) = verify_written_pdn(p).unwrap();
+        assert_eq!((w, h), (256, 256));
+        assert_eq!(
+            modes,
+            vec![BlendMode::Normal, BlendMode::Multiply, BlendMode::Overlay]
+        );
+    }
+
+    // Unrecoverable file was NOT overwritten or damaged.
+    assert_eq!(std::fs::read(&p_bad).unwrap(), garbage_bytes);
+
+    // Verify no *_repaired.pdn and no leftover *.tmp files exist anywhere in the tree.
+    for entry in walkdir::WalkDir::new(&tree).into_iter().flatten() {
+        let name = entry.file_name().to_string_lossy();
+        assert!(
+            !name.ends_with("_repaired.pdn"),
+            "unexpected suffixed file: {name}"
+        );
+        assert!(!name.ends_with(".tmp"), "leftover temp file: {name}");
+    }
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

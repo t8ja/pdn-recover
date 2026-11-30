@@ -21,9 +21,15 @@ use rayon::prelude::*;
 use serde::Serialize;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 use sysopt::{ExecutionPlan, IoStrategy, MemoryBudget};
 use walkdir::WalkDir;
+
+/// Default suffix appended to repaired `.pdn` filenames before the `.pdn` extension.
+pub const DEFAULT_REPAIRED_SUFFIX: &str = "_repaired";
+
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputMode {
@@ -38,6 +44,8 @@ pub struct RecoveryOptions<'a> {
     pub keep_orig_nrbf: bool,
     pub inspect_only: bool,
     pub plan: &'a ExecutionPlan,
+    /// Filename suffix appended before `.pdn` (e.g. `"_repaired"` or `""` to omit suffix).
+    pub repaired_suffix: &'a str,
 }
 
 #[derive(Debug, Clone)]
@@ -135,16 +143,74 @@ fn sanitize_filename_component(s: &str) -> String {
     out.trim_matches('_').to_string()
 }
 
-/// Discover all target `.pdn` files from a single file path or directory.
+struct TempFileGuard {
+    path: Option<PathBuf>,
+}
+
+impl TempFileGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if let Some(ref p) = self.path {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    if let (Ok(ca), Ok(cb)) = (fs::canonicalize(a), fs::canonicalize(b)) {
+        return ca == cb;
+    }
+    let parent_a = a
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let parent_b = b
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if let (Ok(pa), Ok(pb)) = (fs::canonicalize(parent_a), fs::canonicalize(parent_b)) {
+        if pa == pb {
+            return a.file_name() == b.file_name();
+        }
+    }
+    false
+}
+
+/// Discover all target `.pdn` files from a single file path or directory,
+/// skipping files whose stem already ends with `_repaired`.
 pub fn discover_targets(target_path: &Path, recursive: bool) -> (PathBuf, Vec<PathBuf>) {
+    discover_targets_with_suffix(target_path, recursive, Some(DEFAULT_REPAIRED_SUFFIX))
+}
+
+/// Discover all target `.pdn` files from a single file path or directory,
+/// optionally skipping files whose stem already ends with `skip_suffix` (when non-empty).
+pub fn discover_targets_with_suffix(
+    target_path: &Path,
+    recursive: bool,
+    skip_suffix: Option<&str>,
+) -> (PathBuf, Vec<PathBuf>) {
     if target_path.is_file() {
         let base = target_path
             .parent()
+            .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."))
             .to_path_buf();
         return (base, vec![target_path.to_path_buf()]);
     }
 
+    let active_skip = skip_suffix.filter(|s| !s.is_empty());
     let max_depth = if recursive { usize::MAX } else { 1 };
     let mut found: Vec<PathBuf> = WalkDir::new(target_path)
         .max_depth(max_depth)
@@ -152,16 +218,25 @@ pub fn discover_targets(target_path: &Path, recursive: bool) -> (PathBuf, Vec<Pa
         .filter_map(|e| e.ok())
         .map(|e| e.into_path())
         .filter(|p| {
-            p.is_file()
+            let is_pdn = p.is_file()
                 && p.extension()
                     .and_then(|s| s.to_str())
                     .map(|e| e.eq_ignore_ascii_case("pdn"))
-                    .unwrap_or(false)
-                && !p
+                    .unwrap_or(false);
+            if !is_pdn {
+                return false;
+            }
+            if let Some(sfx) = active_skip {
+                let already_suffixed = p
                     .file_stem()
                     .and_then(|s| s.to_str())
-                    .map(|s| s.ends_with("_repaired"))
-                    .unwrap_or(false)
+                    .map(|stem| stem.ends_with(sfx))
+                    .unwrap_or(false);
+                if already_suffixed {
+                    return false;
+                }
+            }
+            true
         })
         .collect();
     found.sort();
@@ -245,7 +320,7 @@ fn process_pdn_inner(
         OutputMode::PdnOnly => base_out,
         OutputMode::All => base_out.join(format!("{stem}_recovered")),
     };
-    let repaired_pdn = target_dir.join(format!("{stem}_repaired.pdn"));
+    let repaired_pdn = target_dir.join(format!("{stem}{}.pdn", opts.repaired_suffix));
 
     if !opts.inspect_only {
         fs::create_dir_all(&target_dir)?;
@@ -404,6 +479,20 @@ fn process_pdn_inner(
     let clean_xml =
         build_clean_xml_header(report.width, report.height, report.layers.len(), &comp_rgba)?;
 
+    let overwriting_source = paths_refer_to_same_file(pdn_path, &repaired_pdn);
+    let mut temp_guard: Option<TempFileGuard> = None;
+    let write_path = if overwriting_source {
+        let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = target_dir.join(format!(
+            ".{stem}.pdn-recover.{}.{seq}.tmp",
+            std::process::id()
+        ));
+        temp_guard = Some(TempFileGuard::new(tmp.clone()));
+        tmp
+    } else {
+        repaired_pdn.clone()
+    };
+
     let can_use_orig = opts.keep_orig_nrbf
         && report.nrbf_ok
         && report
@@ -427,7 +516,7 @@ fn process_pdn_inner(
             opts.plan.compression_level,
         )?;
         write_pdn_file(
-            &repaired_pdn,
+            &write_path,
             &clean_xml,
             &report.body_prefix,
             orig_nrbf,
@@ -436,7 +525,7 @@ fn process_pdn_inner(
             opts.plan.compression_level,
         )?;
         report.pdn_build_strategy = "original-nrbf".to_string();
-        match verify_written_pdn(&repaired_pdn) {
+        match verify_written_pdn(&write_path) {
             Ok((_, _, modes)) => {
                 report.self_audit_verified = true;
                 for (l, m) in report.layers.iter_mut().zip(modes) {
@@ -485,7 +574,7 @@ fn process_pdn_inner(
             opts.plan.compression_level,
         )?;
         write_pdn_file(
-            &repaired_pdn,
+            &write_path,
             &clean_xml,
             &opts.ref_tpl.body_prefix,
             &synth_nrbf,
@@ -499,7 +588,7 @@ fn process_pdn_inner(
             "cloned-from-ref".to_string()
         };
 
-        match verify_written_pdn(&repaired_pdn) {
+        match verify_written_pdn(&write_path) {
             Ok((_, _, modes)) => {
                 report.self_audit_verified = true;
                 report.self_audit_error.clear();
@@ -511,6 +600,27 @@ fn process_pdn_inner(
                 report.self_audit_verified = false;
                 report.self_audit_error = e.to_string();
             }
+        }
+    }
+
+    // Release read-only mmap and file handle before atomically replacing the source file.
+    drop(backing);
+    drop(file);
+
+    if overwriting_source {
+        if !report.self_audit_verified {
+            anyhow::bail!(
+                "Refusing to overwrite '{}' because repaired output failed self-audit: {}",
+                pdn_path.display(),
+                report.self_audit_error
+            );
+        }
+        if let Ok(meta) = fs::metadata(pdn_path) {
+            let _ = fs::set_permissions(&write_path, meta.permissions());
+        }
+        fs::rename(&write_path, &repaired_pdn)?;
+        if let Some(ref mut guard) = temp_guard {
+            guard.disarm();
         }
     }
     report.repaired_pdn_path = Some(repaired_pdn);

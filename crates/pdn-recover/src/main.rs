@@ -10,7 +10,8 @@ use pdn_recover::benchmark::run_synthetic_benchmark;
 use pdn_recover::blend::BlendMode;
 use pdn_recover::export::generate_compat_test_pdn;
 use pdn_recover::pipeline::{
-    discover_targets, process_batch, OutputMode, PdnRecoveryReport, RecoveryOptions,
+    discover_targets_with_suffix, process_batch, OutputMode, PdnRecoveryReport, RecoveryOptions,
+    DEFAULT_REPAIRED_SUFFIX,
 };
 use pdn_recover::template::{load_embedded_template, load_reference_template};
 use std::collections::BTreeSet;
@@ -43,13 +44,21 @@ struct Cli {
     /// Single .pdn file OR a directory of .pdn files.
     target: Option<PathBuf>,
 
-    /// Destination directory for recovered output.
-    #[arg(
-        short = 'o',
-        long = "output-dir",
-        default_value = "./pdn_recovered_output"
-    )]
-    output_dir: PathBuf,
+    /// Destination directory for recovered output [default: ./pdn_recovered_output].
+    #[arg(short = 'o', long = "output-dir", conflicts_with = "in_place")]
+    output_dir: Option<PathBuf>,
+
+    /// Repair .pdn files directly in each source file's own directory (recursively for trees; defaults to --pdn-only).
+    #[arg(long = "in-place", conflicts_with = "output_dir")]
+    in_place: bool,
+
+    /// Omit the "_repaired" filename suffix (writes <name>.pdn; with --in-place, atomically replaces originals after self-audit passes).
+    #[arg(long = "no-suffix", conflicts_with = "suffix")]
+    no_suffix: bool,
+
+    /// Custom suffix appended before .pdn [default: _repaired] (pass "" or use --no-suffix to omit).
+    #[arg(long = "suffix", conflicts_with = "no_suffix")]
+    suffix: Option<String>,
 
     /// Optional healthy .pdn file to override the embedded Paint.NET v3.5.11 NRBF schema.
     #[arg(long = "ref")]
@@ -59,11 +68,11 @@ struct Cli {
     #[arg(long = "test-compat")]
     test_compat: bool,
 
-    /// Export all formats (.pdn, .ora, .png, .json) or only repaired .pdn files.
-    #[arg(long = "output-mode", value_enum, default_value_t = CliOutputMode::All)]
-    output_mode: CliOutputMode,
+    /// Export all formats (.pdn, .ora, .png, .json) or only repaired .pdn files [default: all, or pdn with --in-place].
+    #[arg(long = "output-mode", value_enum)]
+    output_mode: Option<CliOutputMode>,
 
-    /// Shorthand for --output-mode pdn (writes ONLY *_repaired.pdn files).
+    /// Shorthand for --output-mode pdn (writes ONLY repaired .pdn files).
     #[arg(long = "pdn-only")]
     pdn_only: bool,
 
@@ -257,7 +266,7 @@ fn print_diag(r: &PdnRecoveryReport) {
     }
 }
 
-fn print_batch_summary(reports: &[PdnRecoveryReport]) {
+fn print_batch_summary(reports: &[PdnRecoveryReport], base_root: &Path) {
     let mut t = Table::new();
     t.load_preset(UTF8_FULL);
     t.set_header(vec![
@@ -304,15 +313,21 @@ fn print_batch_summary(reports: &[PdnRecoveryReport]) {
             .and_then(|p| p.file_name())
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "None".to_string());
-
-        t.add_row(vec![
-            Cell::new(
+        let display_src = r
+            .source_path
+            .strip_prefix(base_root)
+            .ok()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| {
                 r.source_path
                     .file_name()
                     .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_default(),
-            )
-            .fg(Color::Cyan),
+                    .unwrap_or_default()
+            });
+
+        t.add_row(vec![
+            Cell::new(display_src).fg(Color::Cyan),
             Cell::new(dims),
             Cell::new(&r.pdn_build_strategy),
             Cell::new(mode_str).fg(Color::Magenta),
@@ -327,6 +342,15 @@ fn print_batch_summary(reports: &[PdnRecoveryReport]) {
         ]);
     }
     println!("{t}");
+
+    let verified = reports.iter().filter(|r| r.self_audit_verified).count();
+    let failed = reports.len().saturating_sub(verified);
+    println!(
+        "Processed {} file(s): {} verified, {} failed/unrepaired.",
+        reports.len(),
+        verified,
+        failed
+    );
 }
 
 fn main() -> ExitCode {
@@ -342,7 +366,34 @@ fn main() -> ExitCode {
 fn run() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
 
+    let repaired_suffix: String = if cli.no_suffix {
+        String::new()
+    } else {
+        cli.suffix
+            .clone()
+            .unwrap_or_else(|| DEFAULT_REPAIRED_SUFFIX.to_string())
+    };
+    if repaired_suffix.contains('/') || repaired_suffix.contains('\\') {
+        anyhow::bail!("--suffix must not contain path separators ('/' or '\\\\').");
+    }
+
     let probe_in = cli.target.as_deref().unwrap_or_else(|| Path::new("."));
+    let effective_out_dir: PathBuf = if cli.in_place {
+        match cli.target.as_deref() {
+            Some(t) if t.is_dir() => t.to_path_buf(),
+            Some(t) => t
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf(),
+            None => PathBuf::from("."),
+        }
+    } else {
+        cli.output_dir
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("./pdn_recovered_output"))
+    };
+
     let overrides = PlanOverrides {
         threads: cli.threads,
         io_strategy: match cli.io_mode {
@@ -357,7 +408,7 @@ fn run() -> anyhow::Result<ExitCode> {
 
     let opt = OptimizationReport::detect_and_plan(
         probe_in,
-        &cli.output_dir,
+        &effective_out_dir,
         WorkloadKind::MixedPipeline,
         &overrides,
     );
@@ -388,7 +439,7 @@ fn run() -> anyhow::Result<ExitCode> {
 
     if cli.test_compat {
         let (out_path, modes) =
-            generate_compat_test_pdn(&ref_tpl, &cli.output_dir, opt.plan.compression_level)?;
+            generate_compat_test_pdn(&ref_tpl, &effective_out_dir, opt.plan.compression_level)?;
         println!(
             "Generated {} using template: {}\nSelf-audit read back blend modes: {:?}",
             out_path.display(),
@@ -408,22 +459,26 @@ fn run() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
 
-    let (base_root, targets) = discover_targets(&target, !cli.no_recursive);
+    let skip_suffix = (!repaired_suffix.is_empty()).then_some(repaired_suffix.as_str());
+    let (base_root, targets) =
+        discover_targets_with_suffix(&target, !cli.no_recursive, skip_suffix);
     if targets.is_empty() {
         println!("No .pdn files found in '{}'.", target.display());
         return Ok(ExitCode::SUCCESS);
     }
 
-    if !cli.inspect {
-        std::fs::create_dir_all(&cli.output_dir)?;
+    if !cli.inspect && !cli.in_place {
+        std::fs::create_dir_all(&effective_out_dir)?;
     }
 
     let out_mode = if cli.pdn_only {
         OutputMode::PdnOnly
     } else {
         match cli.output_mode {
-            CliOutputMode::All => OutputMode::All,
-            CliOutputMode::Pdn => OutputMode::PdnOnly,
+            Some(CliOutputMode::All) => OutputMode::All,
+            Some(CliOutputMode::Pdn) => OutputMode::PdnOnly,
+            None if cli.in_place => OutputMode::PdnOnly,
+            None => OutputMode::All,
         }
     };
 
@@ -442,13 +497,14 @@ fn run() -> anyhow::Result<ExitCode> {
         keep_orig_nrbf: cli.keep_orig_nrbf,
         inspect_only: cli.inspect,
         plan: &opt.plan,
+        repaired_suffix: &repaired_suffix,
     };
 
     let reports = process_batch(
         &targets,
         &base_root,
         target.is_dir(),
-        &cli.output_dir,
+        &effective_out_dir,
         &opts,
         |rep| {
             if let Some(name) = rep.source_path.file_name() {
@@ -464,7 +520,7 @@ fn run() -> anyhow::Result<ExitCode> {
             print_diag(r);
         }
     } else {
-        print_batch_summary(&reports);
+        print_batch_summary(&reports, &base_root);
     }
 
     Ok(ExitCode::SUCCESS)

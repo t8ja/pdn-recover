@@ -4,7 +4,7 @@ use crate::blend::BlendMode;
 use crate::composite::composite_rgba_layers;
 use crate::export::{encode_deferred_pixel_blocks, write_pdn_file};
 use crate::nrbf::{synthesize_nrbf_from_template, ReferenceTemplate, SynthLayerSpec};
-use crate::pipeline::{process_pdn_file, OutputMode, RecoveryOptions};
+use crate::pipeline::{process_pdn_file, OutputMode, RecoveryOptions, DEFAULT_REPAIRED_SUFFIX};
 use crate::salvage::LayerRecovery;
 use crate::xml_header::build_clean_xml_header;
 use std::path::Path;
@@ -135,6 +135,7 @@ pub fn run_synthetic_benchmark(
         keep_orig_nrbf: false,
         inspect_only: false,
         plan,
+        repaired_suffix: DEFAULT_REPAIRED_SUFFIX,
     };
 
     let t0 = Instant::now();

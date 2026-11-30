@@ -89,11 +89,26 @@ Outputs inside `./recovered/broken_recovered/`:
 - `broken_thumbnail.png` — carved XML preview thumbnail (if intact)
 - `broken_layers_metadata.json` — per-layer recovery, chunk, and blend-mode audit
 
-### Batch-repair a directory (repaired `.pdn` files only)
+### Batch-repair a directory tree (separate output folder)
 ```bash
 pdn-recover ./corrupted_folder/ --pdn-only -o ./repaired_pdns
 ```
 `sysopt` automatically checks whether input and output directories sit on a **spinning HDD** (using seek-avoiding sequential file reads + `posix_fadvise` while saturating all CPU cores) or an **NVMe/SSD** (pipelining multiple files concurrently within a safe `MemoryBudget`).
+
+### Repair a directory tree in place (optional `_repaired` suffix)
+`pdn-recover` recursively walks the entire directory tree (use `--no-recursive` to restrict to the top level). With `--in-place`, each `.pdn` is repaired directly inside its own subdirectory (defaults to `.pdn`-only output; add `--output-mode all` to also export `.ora`/PNGs/JSON alongside each file):
+
+```bash
+# Non-destructive in-place repair: writes <name>_repaired.pdn next to every .pdn in the tree
+pdn-recover ./corrupted_tree/ --in-place
+
+# Overwrite in place WITHOUT the "_repaired" suffix (writes to a temp file, self-audits, then atomically replaces each original)
+pdn-recover ./corrupted_tree/ --in-place --no-suffix
+
+# In-place repair with a custom suffix (writes <name>_fixed.pdn)
+pdn-recover ./corrupted_tree/ --in-place --suffix _fixed
+```
+> **Safety guarantee:** When replacing files without a suffix (`--in-place --no-suffix`), `pdn-recover` writes to a hidden sibling `.tmp` file, runs full NRBF readback self-audit verification, closes the input mapping, and only then atomically renames the repaired file over the original. If a file is unrecoverable or fails self-audit, the original file is preserved untouched and the temporary file is removed.
 
 ### Inspect & audit blend modes without writing files
 ```bash
