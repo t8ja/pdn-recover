@@ -41,4 +41,3 @@ jobs:
         run: |
           cargo run --bin pdn-recover -- --sysinfo
           cargo run --bin pdn-recover -- --test-compat -o ./ci_compat_out
-          cargo run --bin sysopt-probe -- --json
