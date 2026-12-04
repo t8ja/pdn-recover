@@ -2,6 +2,11 @@
 
 All notable changes to `pdn-recover` are documented here so the evolution from Python v1.0 to the native Rust + `sysopt` architecture is cleanly tracked.
 
+## [Unreleased]
+
+### Changed
+- Extracted `crates/sysopt` into its own standalone repository at [`t8ja/sysopt`](https://github.com/t8ja/sysopt) and switched `pdn-recover` to depend on `t8ja/sysopt` (`v0.1.0`).
+
 ## [2.0.0] — Native Rust Rewrite + Reusable `sysopt` Engine
 *Co-authored by **t8ja** & **Neon***
 

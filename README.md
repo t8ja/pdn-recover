@@ -44,7 +44,7 @@ Corrupted .pdn ──▶ memmap2 + posix_fadvise ──▶ PDN3 / XML Carver & T
 - **Zero External Assets or Runtime Dependencies:** Single native ~1.7 MiB binary with an embedded, pixel-free Paint.NET v3.5.11 MS-NRBF schema (natively opened by Paint.NET 3.5.11, 4.x, and 5.x). Eliminates the legacy Python 3.10–3.12 + `numpy < 2` + `pypdn` constraint.
 - **All 14 Paint.NET Blend Modes:** `Normal`, `Multiply`, `Additive`, `ColorBurn`, `ColorDodge`, `Reflect`, `Glow`, `Overlay`, `Difference`, `Negation`, `Lighten`, `Darken`, `Screen`, `Xor`.
 - **Dual-Engine Parallel Chunk Salvage:** Uses `libdeflater` (AVX2/PCLMULQDQ) directly into pre-allocated layer buffers for intact strips and falls back to streaming `flate2` GZip & raw-Deflate salvage up to the exact corrupted bit without shifting scanline stride.
-- **Adaptive Hardware Optimization (`crates/sysopt`):** Automatically detects CPU physical/logical cores, L1/L2/L3 caches, runtime SIMD tier (`AVX-512` / `AVX2+FMA` / `SSSE3` / `NEON`), live RAM & `zram` pressure, path-specific storage media (**NVMe vs. SATA SSD vs. spinning HDD vs. tmpfs**), and **live GPU VRAM occupancy** (so co-resident AI/LLM workloads like `llama-server` are never starved).
+- **Adaptive Hardware Optimization ([`sysopt`](https://github.com/t8ja/sysopt)):** Automatically detects CPU physical/logical cores, L1/L2/L3 caches, runtime SIMD tier (`AVX-512` / `AVX2+FMA` / `SSSE3` / `NEON`), live RAM & `zram` pressure, path-specific storage media (**NVMe vs. SATA SSD vs. spinning HDD vs. tmpfs**), and **live GPU VRAM occupancy** (so co-resident AI/LLM workloads like `llama-server` are never starved).
 
 ---
 
@@ -65,7 +65,7 @@ cd pdn-recover
 cargo build --release --workspace
 ```
 
-Binaries are written to `target/release/pdn-recover` and `target/release/sysopt-probe`.
+The binary is written to `target/release/pdn-recover`.
 
 ---
 
@@ -136,10 +136,10 @@ pdn-recover ./folder --pdn-only --threads 8 --io-mode sequential --memory-budget
 
 ## Reusing `sysopt` Across Other Apps
 
-The hardware auto-detection and optimization engine lives in its own standalone crate at [`crates/sysopt`](crates/sysopt/README.md):
+The hardware auto-detection and optimization engine now lives in its own standalone repository at [`t8ja/sysopt`](https://github.com/t8ja/sysopt):
 
-- **Rust apps:** Add `sysopt` as a Cargo dependency and call `OptimizationReport::detect_and_plan(...)` + `MemoryBudget::new(...)`.
-- **Python / Go / Node / Shell apps:** Invoke `sysopt-probe --path <input_dir> --out <output_dir> --json` to retrieve the exact same hardware profile and tuning plan as JSON.
+- **Rust apps:** Add `sysopt = { git = "https://github.com/t8ja/sysopt" }` and call `OptimizationReport::detect_and_plan(...)` + `MemoryBudget::new(...)`.
+- **Python / Go / Node / Shell apps:** Install or download `sysopt-probe` from [`t8ja/sysopt`](https://github.com/t8ja/sysopt) and run `sysopt-probe --path <input_dir> --out <output_dir> --json` to retrieve the exact same hardware profile and tuning plan as JSON.
 
 ---
 

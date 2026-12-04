@@ -1,9 +1,6 @@
-# Contributing to `pdn-recover` & `sysopt`
+# Contributing to `pdn-recover`
 
-Thank you for your interest in contributing! This repository is a Cargo workspace containing two crates:
-
-- **`crates/pdn-recover`** — Forensic recovery, MS-NRBF repair, blend-mode extraction, and OpenRaster/PNG export for Paint.NET (`.pdn`) files.
-- **`crates/sysopt`** — Reusable hardware auto-detection and adaptive execution optimization library (`sysopt` + `sysopt-probe` CLI) shared across our growing suite of tools.
+Thank you for your interest in contributing! This repository hosts `crates/pdn-recover` — forensic recovery, MS-NRBF repair, blend-mode extraction, and OpenRaster/PNG export for Paint.NET (`.pdn`) files — powered by the standalone [`sysopt`](https://github.com/t8ja/sysopt) adaptive hardware optimization crate.
 
 ## Development Setup
 
@@ -29,6 +26,6 @@ cargo test --workspace
 - Use `pdn-recover --benchmark` to verify throughput regressions on a 2048×2048 × 6-layer corrupted fixture.
 - If you discover a real-world Paint.NET version whose NRBF schema fails to parse or synthesize, please include the output of `pdn-recover <file.pdn> --inspect --diag` (or a minimal blank `.pdn` from that version) in your issue or PR.
 
-## Extending `sysopt`
+## Contributing to `sysopt`
 
-When adding platform telemetry (macOS/Windows storage/cache/GPU backends, ARM/RISC-V SIMD tiers, or new `WorkloadKind` presets), always preserve graceful fallbacks so `sysopt` never panics or fails to build on minimal/virtualized hosts.
+The reusable hardware auto-detection and adaptive execution optimization engine (`sysopt` library and `sysopt-probe` CLI) now lives in its own repository at [https://github.com/t8ja/sysopt](https://github.com/t8ja/sysopt). Please open hardware telemetry and planner PRs or issues there.
