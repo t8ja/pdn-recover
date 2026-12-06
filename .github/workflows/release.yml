@@ -40,7 +40,6 @@ jobs:
           STAGE="pdn-recover-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir -p "$STAGE"
           cp "target/${{ matrix.target }}/release/pdn-recover" "$STAGE/"
-          cp "target/${{ matrix.target }}/release/sysopt-probe" "$STAGE/"
           cp README.md LICENSE CHANGELOG.md "$STAGE/"
           tar -czf "${STAGE}.tar.gz" "$STAGE"
       - name: Package artifacts (Windows)
@@ -50,7 +49,6 @@ jobs:
           $stage = "pdn-recover-$env:GITHUB_REF_NAME-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/pdn-recover.exe" $stage
-          Copy-Item "target/${{ matrix.target }}/release/sysopt-probe.exe" $stage
           Copy-Item README.md, LICENSE, CHANGELOG.md $stage
           Compress-Archive -Path $stage -DestinationPath "$stage.zip"
       - uses: actions/upload-artifact@v4
